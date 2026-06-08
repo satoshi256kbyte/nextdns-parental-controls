@@ -24,7 +24,7 @@
     "prettier": "^3.5.3",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.1"
+    "vitest": "^4.1.0"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.826.0",
