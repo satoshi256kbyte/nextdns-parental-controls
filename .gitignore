@@ -1,3 +1,24 @@
+# Dependencies
 node_modules/
+
+# Build output
+dist/
+
+# CDK
+cdk.out/
+cdk.context.json
+
+# Environment / Secrets
 .env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+
+# Blog (draft)
 blog/

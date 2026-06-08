@@ -4,14 +4,30 @@
   "description": "NextDNS拒否リストのactive状態切り替えPoC",
   "type": "module",
   "scripts": {
-    "poc": "tsx scripts/poc.ts"
+    "poc": "tsx scripts/poc.ts",
+    "prepare": "husky",
+    "test": "vitest --run",
+    "test:watch": "vitest",
+    "synth": "cdk synth --app \"npx tsx infra/app.ts\" --quiet",
+    "deploy": "cdk deploy --app \"npx tsx infra/app.ts\"",
+    "lint": "eslint .",
+    "format": "prettier --write ."
   },
   "devDependencies": {
     "@types/node": "^25.9.2",
+    "aws-cdk-lib": "^2.200.0",
+    "cdk-nag": "^2.35.0",
+    "constructs": "^10.4.2",
+    "eslint": "^9.28.0",
+    "fast-check": "^4.1.1",
+    "husky": "^9.1.7",
+    "prettier": "^3.5.3",
     "tsx": "^4.19.4",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.1"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.826.0",
     "dotenv": "^16.5.0"
   }
 }
