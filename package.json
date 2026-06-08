@@ -1,0 +1,17 @@
+{
+  "name": "nextdns-parental-controls",
+  "version": "0.1.0",
+  "description": "NextDNS拒否リストのactive状態切り替えPoC",
+  "type": "module",
+  "scripts": {
+    "poc": "tsx scripts/poc.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.2",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "dotenv": "^16.5.0"
+  }
+}
