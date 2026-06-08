@@ -1,8 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
-import * as events from 'aws-cdk-lib/aws-events';
-import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
@@ -10,6 +9,7 @@ import { Construct } from 'constructs';
 import { Aspects } from 'aws-cdk-lib';
 import { AwsSolutionsChecks, NagSuppressions } from 'cdk-nag';
 import { resourceName } from './parameters.js';
+import scheduleConfig from '../config/schedule-config.json';
 
 export class ScheduledDenylistControlStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -40,10 +40,7 @@ export class ScheduledDenylistControlStack extends cdk.Stack {
       assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
     });
 
-    // Grant CloudWatch Logs write permissions
     logGroup.grantWrite(lambdaRole);
-
-    // Grant Secrets Manager read permission (least privilege)
     secret.grantRead(lambdaRole);
 
     // Lambda function
@@ -72,25 +69,80 @@ export class ScheduledDenylistControlStack extends cdk.Stack {
       },
     });
 
-    // EventBridge Rule (rate: 5 minutes)
-    const rule = new events.Rule(this, 'SchedulerRule', {
-      ruleName: resourceName('scheduler', 'denylist'),
-      schedule: events.Schedule.rate(cdk.Duration.minutes(5)),
+    // IAM Role for EventBridge Scheduler
+    const schedulerRole = new iam.Role(this, 'SchedulerRole', {
+      roleName: resourceName('role', 'eventbridge'),
+      assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com'),
     });
 
-    rule.addTarget(new targets.LambdaFunction(schedulerFunction));
+    schedulerFunction.grantInvoke(schedulerRole);
 
-    // cdk-nag suppressions for known acceptable findings
+    // Create Scheduler for each time window (enable at startTime, disable at endTime)
+    const windows = scheduleConfig.windows;
+    windows.forEach((window, index) => {
+      const [startHour, startMinute] = window.startTime.split(':');
+      const [endHour, endMinute] = window.endTime.split(':');
+
+      // Enable schedule (block ON at startTime)
+      new scheduler.CfnSchedule(this, `EnableSchedule${index}`, {
+        name: resourceName('scheduler', `enable-${index}`),
+        scheduleExpression: `cron(${startMinute} ${startHour} * * ? *)`,
+        scheduleExpressionTimezone: 'Asia/Tokyo',
+        flexibleTimeWindow: { mode: 'OFF' },
+        target: {
+          arn: schedulerFunction.functionArn,
+          roleArn: schedulerRole.roleArn,
+          input: JSON.stringify({ action: 'enable' }),
+        },
+        state: 'ENABLED',
+      });
+
+      // Disable schedule (block OFF at endTime)
+      new scheduler.CfnSchedule(this, `DisableSchedule${index}`, {
+        name: resourceName('scheduler', `disable-${index}`),
+        scheduleExpression: `cron(${endMinute} ${endHour} * * ? *)`,
+        scheduleExpressionTimezone: 'Asia/Tokyo',
+        flexibleTimeWindow: { mode: 'OFF' },
+        target: {
+          arn: schedulerFunction.functionArn,
+          roleArn: schedulerRole.roleArn,
+          input: JSON.stringify({ action: 'disable' }),
+        },
+        state: 'ENABLED',
+      });
+    });
+
+    // cdk-nag suppressions
     NagSuppressions.addResourceSuppressions(
       lambdaRole,
       [
         {
           id: 'AwsSolutions-IAM4',
-          reason: 'AWSLambdaBasicExecutionRole is acceptable for CloudWatch Logs access pattern. We use explicit log group grant instead.',
+          reason: 'AWSLambdaBasicExecutionRole is acceptable for CloudWatch Logs access pattern.',
         },
         {
           id: 'AwsSolutions-IAM5',
           reason: 'Wildcard permission is required for CloudWatch Logs stream creation within the specific log group.',
+        },
+      ],
+      true,
+    );
+
+    NagSuppressions.addResourceSuppressions(
+      schedulerRole,
+      [
+        {
+          id: 'AwsSolutions-IAM4',
+          reason: 'Scheduler role only needs lambda:InvokeFunction on the specific function.',
+        },
+        {
+          id: 'AwsSolutions-IAM5',
+          reason: 'Wildcard on function qualifier is required by CDK grantInvoke for version/alias support.',
+          appliesTo: [
+            {
+              regex: '/^Resource::.*:\\*$/g',
+            },
+          ],
         },
       ],
       true,

@@ -24,10 +24,10 @@ NextDNS APIを活用し、拒否リストの`active`状態をスケジュール�
 
 | 機能 | 説明 |
 | --- | --- |
-| スケジュールベース制御 | 設定した時間帯に基づき、拒否リストのドメインを自動で有効化・無効化 |
-| NextDNS API連携 | NextDNS APIを通じてDenylistのactive状態をリアルタイムに変更 |
-| 複数ドメイン対応 | 複数のドメインに対して個別のスケジュールを設定可能 |
-| 実行ログ | 各切り替え操作の結果をログとして記録 |
+| スケジュールベース制御 | 設定した時刻に拒否リストの全ドメインを一括でON/OFF |
+| NextDNS API連携 | NextDNS APIを通じてDenylistのactive状態を変更 |
+| 全ドメイン一括制御 | 拒否リストに登録された全ドメインに同じスケジュールを適用 |
+| 実行ログ | 各切り替え操作の結果をCloudWatch Logsに記録 |
 
 ## アーキテクチャ概要
 
@@ -36,12 +36,15 @@ NextDNS APIを活用し、拒否リストの`active`状態をスケジュール�
 ```mermaid
 graph TB
     subgraph "保護者"
-        A[スケジュール設定<br/>設定ファイル / UI]
+        A[スケジュール設定<br/>config/schedule-config.json]
     end
 
-    subgraph "スケジュール実行基盤 (AWS)"
-        B[EventBridge Scheduler]
+    subgraph "AWS"
+        B1[EventBridge Scheduler<br/>cron: startTime → enable]
+        B2[EventBridge Scheduler<br/>cron: endTime → disable]
         C[Lambda<br/>TypeScript + Node.js 22]
+        SM[Secrets Manager<br/>apiKey + profileId]
+        CW[CloudWatch Logs]
     end
 
     subgraph "NextDNS"
@@ -53,9 +56,13 @@ graph TB
         F[DNS問い合わせ]
     end
 
-    A -->|スケジュール定義| B
-    B -->|定時トリガー| C
-    C -->|PATCH /denylist/:domain<br/>active: true/false| D
+    A -->|cron式生成| B1
+    A -->|cron式生成| B2
+    B1 -->|action: enable| C
+    B2 -->|action: disable| C
+    C -->|APIキー取得| SM
+    C -->|GET /denylist<br/>PATCH /denylist/:domain| D
+    C -->|ログ出力| CW
     D -->|状態更新| E
     F -->|DNS解決| E
 ```
@@ -64,25 +71,33 @@ graph TB
 
 ```mermaid
 graph LR
-    subgraph "アプリケーション"
-        S[スケジューラー] --> NC[NextDNS Client]
-        S --> CF[設定ファイル読み込み]
-        S --> LG[ログ出力]
+    subgraph "Lambda Handler"
+        H[handler.ts<br/>action: enable/disable]
     end
 
+    subgraph "Infrastructure"
+        NC[NextDNS Client<br/>リトライ付き]
+        SEC[Secrets Manager<br/>apiKey + profileId]
+        LG[Logger<br/>構造化JSON]
+    end
+
+    H --> NC
+    H --> SEC
+    H --> LG
     NC -->|HTTPS| API[NextDNS API]
-    CF -->|読み込み| JSON[schedule.json]
 ```
 
 ### 技術スタック概要
 
-- **言語**: TypeScript 6.x
+- **言語**: TypeScript 5.x
 - **ランタイム**: Node.js 22（Lambda最新対応）
-- **スケジュール実行**: AWS Lambda + EventBridge Scheduler
+- **スケジュール実行**: AWS Lambda + EventBridge Scheduler（cron式、Asia/Tokyo）
 - **IaC**: AWS CDK（TypeScript） + cdk-nag
+- **シークレット管理**: AWS Secrets Manager（APIキー + プロファイルID）
 - **API通信**: Node.js標準 `fetch`（外部依存なし）
 - **テスト**: Vitest + fast-check（プロパティベーステスト）
-- **デプロイ**: 手動（`cdk deploy`）、CI/CDなし
+- **クレデンシャル漏洩防止**: git-secrets + husky（pre-commit）
+- **デプロイ**: 手動（`npm run deploy`）、CI/CDなし
 
 ## 開発ロードマップ
 
@@ -95,16 +110,19 @@ NextDNS APIの疎通確認と拒否リストのactive状態切り替えが可能
 - ✅ ドメインのactive状態切り替え（PATCH）
 - ✅ TypeScript + Node.js環境でのAPI呼び出し実装
 
-### Phase 2: スケジューラー実装
+### Phase 2: スケジューラー実装（完了）
 
-時間帯に基づく自動制御の本実装を行います。
+時刻に基づく自動制御の本実装を行いました。
 
-- スケジュール設定の設計と実装
-- スケジューラーロジックの実装（時刻判定 → API呼び出し）
-- AWS Lambda + EventBridge Scheduler によるインフラ構築（CDK）
-- cdk-nag によるセキュリティチェック導入
-- Lint / Format / ユニットテスト / プロパティベーステスト整備
-- 手動デプロイ（`cdk deploy`）による運用
+- ✅ スケジュール設定の設計と実装（全ドメイン共通の時間帯）
+- ✅ Lambda ハンドラー実装（action: enable/disable で全ドメイン一括制御）
+- ✅ NextDNS APIクライアント（リトライ・エラーハンドリング付き）
+- ✅ AWS Lambda + EventBridge Scheduler（cron式、Asia/Tokyo）によるインフラ構築（CDK）
+- ✅ Secrets Manager によるAPIキー・プロファイルID管理
+- ✅ cdk-nag によるセキュリティチェック導入
+- ✅ git-secrets + husky による pre-commit クレデンシャル漏洩防止
+- ✅ ESLint / Prettier / ユニットテスト / プロパティベーステスト整備
+- ✅ 手動デプロイ（`npm run deploy`）による運用
 
 ### Phase 3: UI・通知・運用改善（将来検討）
 

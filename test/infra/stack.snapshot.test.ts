@@ -20,9 +20,11 @@ describe('CDK Stack Snapshot', () => {
     });
   });
 
-  it('should have an EventBridge rule with 5-minute rate', () => {
-    template.hasResourceProperties('AWS::Events::Rule', {
-      ScheduleExpression: 'rate(5 minutes)',
+  it('should have EventBridge Schedulers with cron expressions', () => {
+    template.hasResourceProperties('AWS::Scheduler::Schedule', {
+      ScheduleExpressionTimezone: 'Asia/Tokyo',
+      FlexibleTimeWindow: { Mode: 'OFF' },
+      State: 'ENABLED',
     });
   });
 

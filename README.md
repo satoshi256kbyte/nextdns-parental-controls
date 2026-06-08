@@ -1,7 +1,7 @@
 # NextDNS Parental Controls
 
 NextDNSの拒否リスト（Denylist）をスケジュールに基づいて自動制御するシステム。
-EventBridge Scheduler（5分間隔）でLambdaを起動し、設定した時間帯に拒否リストのドメインを一括でON/OFFする。
+EventBridge Scheduler（cron式）でLambdaを起動し、設定した時刻に拒否リストの全ドメインを一括でON/OFFする。
 
 ## セットアップ
 
@@ -55,8 +55,9 @@ aws secretsmanager put-secret-value \
 }
 ```
 
-- NextDNS拒否リストの全ドメインに対してこの時間帯が共通で適用される
-- 複数の時間帯を指定可能（いずれかの時間帯内ならブロックON）
+- NextDNS拒否リストの全ドメインに対して `startTime` にブロックON、`endTime` にブロックOFF
+- 複数の時間帯を指定可能
+- Lambdaは各時刻に1回だけ実行される（1日2回 × window数）
 - 時間帯は Asia/Tokyo 固定
 - 日またぎ（例: `22:00`〜`06:00`）対応
 
@@ -73,9 +74,16 @@ npm run deploy
 ### 4. 動作確認
 
 ```bash
+# ブロックONの動作確認
 aws lambda invoke \
   --function-name nextdns-pc-dev-lambda-scheduler \
-  --payload '{}' \
+  --payload '{"action": "enable"}' \
+  /dev/stdout
+
+# ブロックOFFの動作確認
+aws lambda invoke \
+  --function-name nextdns-pc-dev-lambda-scheduler \
+  --payload '{"action": "disable"}' \
   /dev/stdout
 ```
 
@@ -102,8 +110,10 @@ npx cdk destroy --app "npx tsx infra/app.ts"
 | リソース | 名前 |
 | --- | --- |
 | Lambda関数 | `nextdns-pc-dev-lambda-scheduler` |
-| EventBridge Rule | `nextdns-pc-dev-scheduler-denylist`（5分間隔） |
-| IAM Role | `nextdns-pc-dev-role-scheduler` |
+| EventBridge Scheduler | `nextdns-pc-dev-scheduler-enable-0`（ON時刻） |
+| EventBridge Scheduler | `nextdns-pc-dev-scheduler-disable-0`（OFF時刻） |
+| IAM Role (Lambda) | `nextdns-pc-dev-role-scheduler` |
+| IAM Role (Scheduler) | `nextdns-pc-dev-role-eventbridge` |
 | Secrets Manager | `nextdns-pc-dev-secret-apikey` |
 | CloudWatch Logs | `/nextdns-pc-dev-logs-scheduler`（14日保持） |
 

@@ -1,17 +1,21 @@
 import { getCredentials } from './secrets.js';
-import { NextDnsClient } from './nextdns-client.js';
+import { NextDnsClient, AuthenticationError, DomainNotFoundError } from './nextdns-client.js';
 import { createLogger } from './logger.js';
-import { executeScheduler } from './scheduler.js';
-import type { ScheduleConfig, ScheduleFileConfig, DomainSchedule } from './types.js';
-import scheduleConfig from '../config/schedule-config.json';
 
 const SECRET_ID = process.env.SECRET_ID ?? 'nextdns-pc-dev-secret-apikey';
 
-export const handler = async (): Promise<void> => {
+interface SchedulerEvent {
+  action: 'enable' | 'disable';
+}
+
+export const handler = async (event: SchedulerEvent): Promise<void> => {
   const logger = createLogger();
+  const active = event.action === 'enable';
+
+  logger.info('Handler started', { action: event.action, active });
 
   try {
-    // 1. Secrets Managerからクレデンシャル取得（APIキー + プロファイルID）
+    // 1. Secrets Managerからクレデンシャル取得
     const credentials = await getCredentials(SECRET_ID);
 
     // 2. NextDNSクライアント生成
@@ -20,33 +24,42 @@ export const handler = async (): Promise<void> => {
       profileId: credentials.profileId,
     });
 
-    // 3. NextDNS APIから拒否リストの全ドメインを取得
+    // 3. 拒否リストの全ドメインを取得
     const denylist = await nextDnsClient.getDenylist();
-    logger.info('Fetched denylist from NextDNS', { totalEntries: denylist.length });
+    logger.info('Fetched denylist', { totalEntries: denylist.length });
 
-    // 4. 全ドメインに共通の時間帯を適用してスケジュールを構築
-    const fileConfig = scheduleConfig as ScheduleFileConfig;
-    const schedules: DomainSchedule[] = denylist.map((entry) => ({
-      domain: entry.id,
-      windows: fileConfig.windows,
-    }));
+    // 4. 各ドメインのactive状態を設定（差分があるもののみ更新）
+    let updated = 0;
+    let skipped = 0;
+    let errors = 0;
 
-    // 5. Scheduler実行
-    const fullConfig: ScheduleConfig = {
-      profileId: credentials.profileId,
-      schedules,
-    };
+    for (const entry of denylist) {
+      try {
+        if (entry.active === active) {
+          skipped++;
+          continue;
+        }
 
-    const result = await executeScheduler(fullConfig, {
-      nextDnsClient,
-      logger,
-    });
+        await nextDnsClient.updateDenylistEntry(entry.id, active);
+        logger.info('Domain updated', { domain: entry.id, active });
+        updated++;
+      } catch (error) {
+        if (error instanceof AuthenticationError) {
+          logger.error('Authentication failed, stopping', { error: error.message });
+          throw error;
+        }
+        if (error instanceof DomainNotFoundError) {
+          logger.warn('Domain not found, skipping', { domain: entry.id });
+          errors++;
+          continue;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        logger.error('Failed to update domain', { domain: entry.id, error: message });
+        errors++;
+      }
+    }
 
-    logger.info('Handler completed', {
-      updated: result.updated,
-      skipped: result.skipped,
-      errors: result.errors,
-    });
+    logger.info('Handler completed', { updated, skipped, errors });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error('Handler failed', { error: message });

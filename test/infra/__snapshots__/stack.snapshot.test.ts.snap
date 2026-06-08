@@ -20,13 +20,67 @@ exports[`CDK Stack Snapshot > should match snapshot 1`] = `
     },
   },
   "Resources": {
+    "DisableSchedule0": {
+      "Properties": {
+        "FlexibleTimeWindow": {
+          "Mode": "OFF",
+        },
+        "Name": "nextdns-pc-dev-scheduler-disable-0",
+        "ScheduleExpression": "cron(00 08 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Tokyo",
+        "State": "ENABLED",
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "SchedulerFunction9ED01671",
+              "Arn",
+            ],
+          },
+          "Input": "{"action":"disable"}",
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "SchedulerRole59E73443",
+              "Arn",
+            ],
+          },
+        },
+      },
+      "Type": "AWS::Scheduler::Schedule",
+    },
+    "EnableSchedule0": {
+      "Properties": {
+        "FlexibleTimeWindow": {
+          "Mode": "OFF",
+        },
+        "Name": "nextdns-pc-dev-scheduler-enable-0",
+        "ScheduleExpression": "cron(30 23 * * ? *)",
+        "ScheduleExpressionTimezone": "Asia/Tokyo",
+        "State": "ENABLED",
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": [
+              "SchedulerFunction9ED01671",
+              "Arn",
+            ],
+          },
+          "Input": "{"action":"enable"}",
+          "RoleArn": {
+            "Fn::GetAtt": [
+              "SchedulerRole59E73443",
+              "Arn",
+            ],
+          },
+        },
+      },
+      "Type": "AWS::Scheduler::Schedule",
+    },
     "LambdaRole3A44B857": {
       "Metadata": {
         "cdk_nag": {
           "rules_to_suppress": [
             {
               "id": "AwsSolutions-IAM4",
-              "reason": "AWSLambdaBasicExecutionRole is acceptable for CloudWatch Logs access pattern. We use explicit log group grant instead.",
+              "reason": "AWSLambdaBasicExecutionRole is acceptable for CloudWatch Logs access pattern.",
             },
             {
               "id": "AwsSolutions-IAM5",
@@ -58,7 +112,7 @@ exports[`CDK Stack Snapshot > should match snapshot 1`] = `
           "rules_to_suppress": [
             {
               "id": "AwsSolutions-IAM4",
-              "reason": "AWSLambdaBasicExecutionRole is acceptable for CloudWatch Logs access pattern. We use explicit log group grant instead.",
+              "reason": "AWSLambdaBasicExecutionRole is acceptable for CloudWatch Logs access pattern.",
             },
             {
               "id": "AwsSolutions-IAM5",
@@ -142,7 +196,7 @@ exports[`CDK Stack Snapshot > should match snapshot 1`] = `
           "S3Bucket": {
             "Fn::Sub": "cdk-hnb659fds-assets-\${AWS::AccountId}-\${AWS::Region}",
           },
-          "S3Key": "efd10e1d941127d907a768a796dea5eb48cc4928d432157ed4ee5fe420cf988e.zip",
+          "S3Key": "0907c2ad7b12f2350fa0dfcd2dbe33aa2a824a7f72931d23652094c60a6bb1a0.zip",
         },
         "Environment": {
           "Variables": {
@@ -178,43 +232,103 @@ exports[`CDK Stack Snapshot > should match snapshot 1`] = `
       "Type": "AWS::Logs::LogGroup",
       "UpdateReplacePolicy": "Delete",
     },
-    "SchedulerRule4596AC40": {
+    "SchedulerRole59E73443": {
+      "Metadata": {
+        "cdk_nag": {
+          "rules_to_suppress": [
+            {
+              "id": "AwsSolutions-IAM4",
+              "reason": "Scheduler role only needs lambda:InvokeFunction on the specific function.",
+            },
+            {
+              "applies_to": [
+                {
+                  "regex": "/^Resource::.*:\\*$/g",
+                },
+              ],
+              "id": "AwsSolutions-IAM5",
+              "reason": "Wildcard on function qualifier is required by CDK grantInvoke for version/alias support.",
+            },
+          ],
+        },
+      },
       "Properties": {
-        "Name": "nextdns-pc-dev-scheduler-denylist",
-        "ScheduleExpression": "rate(5 minutes)",
-        "State": "ENABLED",
-        "Targets": [
-          {
-            "Arn": {
-              "Fn::GetAtt": [
-                "SchedulerFunction9ED01671",
-                "Arn",
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "scheduler.amazonaws.com",
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "RoleName": "nextdns-pc-dev-role-eventbridge",
+      },
+      "Type": "AWS::IAM::Role",
+    },
+    "SchedulerRoleDefaultPolicy66F774B8": {
+      "Metadata": {
+        "cdk_nag": {
+          "rules_to_suppress": [
+            {
+              "id": "AwsSolutions-IAM4",
+              "reason": "Scheduler role only needs lambda:InvokeFunction on the specific function.",
+            },
+            {
+              "applies_to": [
+                {
+                  "regex": "/^Resource::.*:\\*$/g",
+                },
+              ],
+              "id": "AwsSolutions-IAM5",
+              "reason": "Wildcard on function qualifier is required by CDK grantInvoke for version/alias support.",
+            },
+          ],
+        },
+      },
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "lambda:InvokeFunction",
+              "Effect": "Allow",
+              "Resource": [
+                {
+                  "Fn::GetAtt": [
+                    "SchedulerFunction9ED01671",
+                    "Arn",
+                  ],
+                },
+                {
+                  "Fn::Join": [
+                    "",
+                    [
+                      {
+                        "Fn::GetAtt": [
+                          "SchedulerFunction9ED01671",
+                          "Arn",
+                        ],
+                      },
+                      ":*",
+                    ],
+                  ],
+                },
               ],
             },
-            "Id": "Target0",
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "SchedulerRoleDefaultPolicy66F774B8",
+        "Roles": [
+          {
+            "Ref": "SchedulerRole59E73443",
           },
         ],
       },
-      "Type": "AWS::Events::Rule",
-    },
-    "SchedulerRuleAllowEventRuleTestStackSchedulerFunctionCA27DE8999CF60AF": {
-      "Properties": {
-        "Action": "lambda:InvokeFunction",
-        "FunctionName": {
-          "Fn::GetAtt": [
-            "SchedulerFunction9ED01671",
-            "Arn",
-          ],
-        },
-        "Principal": "events.amazonaws.com",
-        "SourceArn": {
-          "Fn::GetAtt": [
-            "SchedulerRule4596AC40",
-            "Arn",
-          ],
-        },
-      },
-      "Type": "AWS::Lambda::Permission",
+      "Type": "AWS::IAM::Policy",
     },
   },
   "Rules": {

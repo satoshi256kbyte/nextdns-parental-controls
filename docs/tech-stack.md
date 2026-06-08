@@ -8,7 +8,7 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 
 | 項目 | 選定 | バージョン |
 | --- | --- | --- |
-| 言語 | TypeScript | 6.x |
+| 言語 | TypeScript | 5.x |
 | ランタイム | Node.js | 22（Lambda最新対応） |
 | モジュール方式 | ESModules | ES2022ターゲット |
 
@@ -19,7 +19,6 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 - 型安全性により、APIレスポンスの構造やドメインモデルをコンパイル時に検証できる
 - Node.js エコシステムの豊富なライブラリを活用可能
 - `strict` モードにより、null/undefined の扱いを厳格に管理できる
-- PoC段階から型定義を整備することで、本開発への移行がスムーズになる
 
 **Node.js 22 を選定した理由:**
 
@@ -29,18 +28,21 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 
 ## インフラ・スケジュール実行基盤
 
-### 採用: AWS Lambda + EventBridge Scheduler
+### 採用: AWS Lambda + EventBridge Scheduler（cron式）
 
-本システムは時間帯に応じて NextDNS 拒否リストの ON/OFF を切り替えるため、スケジュール実行基盤が必要となる。
+設定ファイルの `startTime` / `endTime` に対応するcron式でSchedulerを作成し、指定時刻にLambdaを起動する。
 
-**AWS Lambda + EventBridge Scheduler** を採用する:
+- `startTime` → `{"action": "enable"}` で全ドメインをブロックON
+- `endTime` → `{"action": "disable"}` で全ドメインをブロックOFF
 
-1. **コスト効率**: 1日数回の実行であれば無料枠内に収まる
-2. **スケジュール精度**: 秒単位の指定が可能で、時間帯制御に適している
+**選定理由:**
+
+1. **コスト効率**: 1日2回（window数分）の実行で無料枠内に収まる
+2. **正確性**: cron式による時刻指定実行のため、無駄なポーリングが発生しない
 3. **運用負荷の低さ**: サーバーレスのためインフラ管理が不要
-4. **拡張性**: 将来的にプロファイルの追加やルールの複雑化にも対応可能
-5. **可観測性**: CloudWatch Logsとの統合で実行ログの確認が容易
-6. **IaCとの相性**: AWS CDK を使用してインフラをコードで管理できる
+4. **可観測性**: CloudWatch Logsとの統合で実行ログの確認が容易
+5. **IaCとの相性**: AWS CDK を使用してインフラをコードで管理できる
+6. **タイムゾーン対応**: EventBridge Scheduler は `Asia/Tokyo` を直接指定可能
 
 ### IaC: AWS CDK + AWS SAM CLI 連携
 
@@ -48,10 +50,9 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 - Lambda関数のローカルテストには **AWS SAM CLI** を使用する
 - CDKとSAMの公式連携機能を利用:
   1. `cdk synth` でCloudFormationテンプレートを合成
-  2. `sam local invoke` / `sam local start-lambda` でCDKのLambda関数をローカル実行
-  - 参考: [Locally testing AWS CDK applications with AWS SAM](https://docs.aws.amazon.com/cdk/v2/guide/testing-locally-with-sam-cli.html)
+  2. `sam local invoke` でCDKのLambda関数をローカル実行
 - **cdk-nag** を導入し、セキュリティ・コンプライアンスのベストプラクティスを自動チェックする
-- デプロイは手動（`cdk deploy`）で行う。CI/CDパイプラインは構築しない
+- デプロイは手動（`npm run deploy`）で行う
 
 ## 依存ライブラリ・ツール
 
@@ -60,19 +61,19 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 | パッケージ | 種別 | 用途 |
 | --- | --- | --- |
 | Node.js標準 `fetch` | 組み込み | HTTP通信（外部依存なし） |
-| `@aws-sdk/client-secrets-manager` | 本番依存 | シークレット管理（API Key取得） |
+| `@aws-sdk/client-secrets-manager` | 本番依存 | シークレット管理（APIキー・プロファイルID取得） |
 
 ### 開発依存
 
 | パッケージ | 種別 | 用途 |
 | --- | --- | --- |
-| `typescript` | 開発依存 | TypeScript 6.x コンパイラ・型チェック |
-| `tsx` | 開発依存 | TypeScript の直接実行（開発時） |
+| `typescript` | 開発依存 | TypeScript 5.x コンパイラ・型チェック |
+| `tsx` | 開発依存 | TypeScript の直接実行（開発時・CDK実行） |
 | `@types/node` | 開発依存 | Node.js の型定義 |
 | `aws-cdk-lib` | 開発依存 | AWS CDK によるインフラ定義 |
 | `constructs` | 開発依存 | CDK コンストラクトライブラリ |
 | `cdk-nag` | 開発依存 | CDKセキュリティ・コンプライアンスチェック |
-| `aws-sam-cli` | 開発依存（CLI） | Lambda のローカル実行・テスト・デプロイ |
+| `husky` | 開発依存 | Git フック管理（pre-commit） |
 
 ### コード品質
 
@@ -80,7 +81,7 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 | --- | --- |
 | `eslint` | 静的解析・コード品質チェック |
 | `prettier` | コードフォーマッター |
-| `gitleaks` | クレデンシャル漏洩チェック（pre-commitで実行） |
+| `git-secrets` | クレデンシャル漏洩チェック（pre-commitフックで実行） |
 
 ### テスト
 
@@ -102,28 +103,19 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 
 | テスト種別 | ツール | 対象 |
 | --- | --- | --- |
-| ユニットテスト | Vitest | ビジネスロジック、スケジュール判定、APIクライアント（モック） |
+| ユニットテスト | Vitest | ビジネスロジック、APIクライアント（モック） |
 | プロパティベーステスト | fast-check + Vitest | スケジュール判定ロジックの正当性検証 |
 | CDKスナップショット | Vitest | インフラ構成の意図しない変更検出 |
-
-**E2Eテスト・統合テストは不要**とする（実APIは手動検証で確認済み）。
+| CDK synth | cdk-nag | セキュリティ・コンプライアンスチェック |
 
 ## デプロイ方針
 
-- **手動デプロイのみ**（`cdk deploy`）
+- **手動デプロイのみ**（`npm run deploy`）
 - CI/CDパイプラインは構築しない
-- デプロイ前に `cdk diff` で差分確認を行う運用とする
+- デプロイ前に `npm run synth` でdry-runチェックを行う
 - Lambda のローカルテストは `sam local invoke` で行う（CDK synth → SAM連携）
 
 ## 開発ツール
-
-### 開発環境
-
-| ツール | 用途 |
-| --- | --- |
-| VS Code / Kiro | エディタ・AI開発環境 |
-| Node.js 22 | ランタイム |
-| npm | パッケージマネージャ |
 
 ### コード品質チェック
 
@@ -131,29 +123,20 @@ NextDNS Parental Controls プロジェクトで採用する技術スタックの
 | --- | --- |
 | ESLint | 静的解析・コード品質チェック |
 | Prettier | コードフォーマット統一 |
-| gitleaks | クレデンシャル漏洩チェック（pre-commitフック） |
+| git-secrets + husky | クレデンシャル漏洩チェック（pre-commitフック） |
 | cdk-nag | CDKセキュリティチェック |
 | Vitest + fast-check | ユニットテスト・プロパティベーステスト |
 | TypeScript strict mode | 型安全性の担保 |
 
 ### クレデンシャル漏洩チェック
 
-**gitleaks** を採用し、pre-commitフックでコミット時にシークレット混入をブロックする。
+**git-secrets** を採用し、huskyのpre-commitフックでコミット時にシークレット混入をブロックする。
 
 **選定理由:**
 
-- 150以上のビルトインルールでAWS、Google Cloud、GitHub PAT等を追加設定なしで検出可能
-- `.gitleaks.toml` でルールをコードとして管理でき、チームで共有が容易
-- Go製でクロスプラットフォーム対応、macOSでは `brew install gitleaks` で導入可能
-- feature complete 宣言済み（セキュリティパッチは継続提供）で安定している
-
-**備考:**
-
-- 後継ツールとして [Betterleaks](https://github.com/betterleaks/betterleaks)（gitleaks作者が開発、drop-in replacement）が2026年3月に登場している
-- Betterleaksはトークン効率化による誤検知削減やCELベースのバリデーション等の改善があるが、まだ新しいため本プロジェクトではgitleaksを採用する
-- 将来的にBetterleaksの安定性が確認できた段階で移行を検討する
-
-**参考:** [Git シークレット検出ツールを比較してみる（2026 年版）](https://blog.serverworks.co.jp/git-secret-detection-tools-comparison-2026)
+- AWSクレデンシャルパターンのビルトインサポート（`git secrets --register-aws`）
+- カスタムパターンの追加が容易（NextDNS APIキー用に40文字hexパターンを追加）
+- `npm install` 時にhuskyが自動セットアップされ、フック管理がリポジトリにコミットされる
 
 ## TypeScript 設定方針
 
